@@ -1,0 +1,10 @@
+{
+  "name": "Solap Signature",
+  "short_name": "Solap",
+  "description": "Verified luxury real estate in Abuja & Lagos",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F3EA",
+  "theme_color": "#0E1B2C",
+  "icons": [{ "src": "/images/logo.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

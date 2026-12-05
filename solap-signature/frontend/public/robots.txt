@@ -1,0 +1,8 @@
+# Solap Signature — crawlers welcome, including AI search crawlers.
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /app-shell.html
+
+Sitemap: https://www.solapsignature.com/sitemap.xml

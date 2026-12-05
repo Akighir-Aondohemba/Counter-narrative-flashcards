@@ -1,0 +1,104 @@
+# =====================================================================
+# Solap Signature — Apache / cPanel configuration (place in public_html)
+#
+#  1. HTTPS + canonical host
+#  2. Blocks config/, lib/ and SQL dumps
+#  3. /sitemap.xml  → sitemap.php
+#  4. /api/...      → clean API routes
+#  5. Crawlers on /properties/:slug, /insights/:slug, /properties, /insights
+#                   → seo-bridge.php (server-rendered head + JSON-LD + body)
+#  6. Pre-rendered static routes (/properties → properties.html, etc.)
+#  7. Everything else → React app shell (app-shell.html)
+# =====================================================================
+
+Options -Indexes -MultiViews
+DirectoryIndex index.html index.php
+AddDefaultCharset UTF-8
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # ---- 1. Force HTTPS (works behind cPanel/Cloudflare proxies)
+  RewriteCond %{HTTPS} off
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # ---- 1b. Canonical host: redirect the bare domain to www.
+  # Change/flip this if SITE_URL in config/config.php uses the bare domain.
+  RewriteCond %{HTTP_HOST} ^solapsignature\.com$ [NC]
+  RewriteRule ^ https://www.solapsignature.com%{REQUEST_URI} [L,R=301]
+
+  # ---- 2. Never expose internals
+  RewriteRule ^(config|lib)(/|$) - [F,L]
+  RewriteRule \.(sql|md|log|ini|sh|lock)$ - [F,L,NC]
+  RewriteRule (^|/)\.(?!well-known/) - [F,L]
+  RewriteRule ^admin/_bootstrap\.php$ - [F,L]
+
+  # ---- 3. Dynamic sitemap
+  RewriteRule ^sitemap\.xml$ sitemap.php [L]
+
+  # ---- 4. Clean API routes (the frontend calls the .php files directly; these are aliases)
+  RewriteRule ^api/(properties|insights)/([a-z0-9-]+)/?$ api/$1.php?slug=$2 [L,QSA]
+  RewriteRule ^api/(properties|insights|leads|milestones|settings)/?$ api/$1.php [L,QSA]
+
+  # ---- 5. Crawler SEO bridge (search engines, social previews, AI crawlers)
+  RewriteCond %{HTTP_USER_AGENT} (googlebot|google-inspectiontool|bingbot|bingpreview|yandex|baiduspider|duckduckbot|slurp|applebot|facebookexternalhit|facebot|meta-externalagent|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot|discordbot|pinterest|skypeuripreview|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-searchbot|anthropic-ai|perplexitybot|ccbot|amazonbot|bytespider) [NC]
+  RewriteRule ^properties/([a-z0-9-]+)/?$ seo-bridge.php?type=property&slug=$1 [L,QSA]
+
+  RewriteCond %{HTTP_USER_AGENT} (googlebot|google-inspectiontool|bingbot|bingpreview|yandex|baiduspider|duckduckbot|slurp|applebot|facebookexternalhit|facebot|meta-externalagent|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot|discordbot|pinterest|skypeuripreview|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-searchbot|anthropic-ai|perplexitybot|ccbot|amazonbot|bytespider) [NC]
+  RewriteRule ^insights/([a-z0-9-]+)/?$ seo-bridge.php?type=insight&slug=$1 [L,QSA]
+
+  RewriteCond %{HTTP_USER_AGENT} (googlebot|google-inspectiontool|bingbot|bingpreview|yandex|baiduspider|duckduckbot|slurp|applebot|facebookexternalhit|facebot|meta-externalagent|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot|discordbot|pinterest|skypeuripreview|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-searchbot|anthropic-ai|perplexitybot|ccbot|amazonbot|bytespider) [NC]
+  RewriteRule ^(properties|insights)/?$ seo-bridge.php?type=$1 [L,QSA]
+
+  # ---- Strip trailing slashes from non-directories (one canonical URL per page)
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^(.+)/$ /$1 [L,R=301]
+
+  # ---- Serve real files and folders (assets, images, api/*.php, admin/, uploads/)
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # ---- 6. Pre-rendered static routes: /properties → properties.html
+  RewriteCond %{DOCUMENT_ROOT}/$1.html -f
+  RewriteRule ^([a-z0-9-]+)$ $1.html [L]
+
+  # ---- 7. SPA fallback (dynamic routes for humans: /properties/:slug, /insights/:slug, 404s)
+  RewriteRule ^ app-shell.html [L]
+</IfModule>
+
+# Crawlers and humans receive different HTML on these routes, so caches must key on User-Agent.
+<IfModule mod_headers.c>
+  <If "%{REQUEST_URI} =~ m#^/(properties|insights)(/|$)#">
+    Header merge Vary "User-Agent"
+  </If>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+
+  # Hashed build assets never change: cache for a year. HTML must revalidate.
+  <FilesMatch "\.(js|css|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "\.(svg|png|jpe?g|webp|avif|ico)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml application/xml application/javascript application/json image/svg+xml application/manifest+json
+</IfModule>
+
+<IfModule mod_mime.c>
+  AddType application/manifest+json .webmanifest
+  AddType image/webp .webp
+  AddType image/avif .avif
+</IfModule>
