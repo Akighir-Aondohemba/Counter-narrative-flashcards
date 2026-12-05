@@ -1,2 +1,0 @@
-# Never serve configuration or library files over HTTP.
-Require all denied
